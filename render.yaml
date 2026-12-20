@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: sales-dialer-api
+    name: lightlogic-dialer-api
     runtime: python
     rootDir: api
     buildCommand: pip install -r requirements.txt
@@ -22,8 +22,11 @@ services:
         generateValue: true
       - key: AUTH_TOKEN_TTL_HOURS
         value: "72"
+      # Must exactly match the Vercel domain (no trailing slash). Pre-filled with
+      # the default Vercel URL for repo `lightlogic-dialer`; if Vercel assigns a
+      # different domain, update this value and redeploy or CORS will block the app.
       - key: CORS_ORIGINS
-        sync: false
+        value: https://lightlogic-dialer.vercel.app
       # Scraping only works from your local machine. Leave this blank on Render:
       # POST /api/scrape/run then returns a clear 400 instead of trying to run Playwright.
       - key: SCRAPER_DIR
