@@ -1,0 +1,27 @@
+# Secrets (keep .env.example tracked)
+.env
+.env.local
+
+# Databases (lead data and the demo DB must never be committed)
+*.db
+*.sqlite
+*.sqlite3
+
+# Generated exports
+data/exports/*.csv
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Node / build output
+node_modules/
+dist/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

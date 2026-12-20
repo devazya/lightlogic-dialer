@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: sales-dialer-api
+    runtime: python
+    rootDir: api
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      # Pin the Python runtime so builds are reproducible.
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      # REQUIRED: the API refuses to start when DATABASE_URL is set but this is empty.
+      - key: APP_ACCESS_CODE
+        sync: false
+      # Random signing secret for login tokens (generated once by Render).
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: AUTH_TOKEN_TTL_HOURS
+        value: "72"
+      - key: CORS_ORIGINS
+        sync: false
+      # Scraping only works from your local machine. Leave this blank on Render:
+      # POST /api/scrape/run then returns a clear 400 instead of trying to run Playwright.
+      - key: SCRAPER_DIR
+        sync: false
