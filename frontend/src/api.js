@@ -212,6 +212,10 @@ export async function fetchHistory() {
   return apiFetch("/history");
 }
 
+export async function fetchFixLeads() {
+  return apiFetch("/fix-leads");
+}
+
 export async function fetchScrapeStatus() {
   return apiFetch("/scrape/status");
 }

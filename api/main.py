@@ -75,6 +75,7 @@ def _get_schema_map(conn) -> dict[str, str]:
 
     return {
         "rl_id": "r.lead_id" if "lead_id" in rl_cols else "r.id",
+        "rl_source": "r.source" if "source" in rl_cols else "NULL",
         "rl_email": "r.email" if "email" in rl_cols else "NULL",
         "rl_website": "r.website_url" if "website_url" in rl_cols else ("r.website" if "website" in rl_cols else "NULL"),
         "rl_date": "r.scraped_at" if "scraped_at" in rl_cols else ("r.created_at" if "created_at" in rl_cols else "NULL"),
@@ -216,6 +217,7 @@ def list_leads(
             SELECT
                 {s['rl_id']} AS id,
                 r.company_name,
+                {s['rl_source']} AS source,
                 r.city,
                 r.phone,
                 {s['rl_email']} AS email,
@@ -276,6 +278,9 @@ def list_leads(
             item["has_been_called"] = (item.get("call_count") or 0) > 0
 
             raw_date = str(item.get("scraped_date") or "").strip()[:10]
+            # Apps have their own Fix Leads section; keep the call queues as they were.
+            if queue in ("today", "remaining") and item.get("source") == "playstore":
+                continue
             if queue == "today":
                 if raw_date and raw_date != today_str:
                     continue
@@ -751,6 +756,35 @@ def get_history():
         conn.close()
 
 
+def _scraper_dir() -> str:
+    return os.getenv("SCRAPER_DIR", r"C:\Users\divya\lightlogic_lead_engine").strip()
+
+
+@app.get("/api/fix-leads", dependencies=[Depends(require_auth)])
+def list_fix_leads():
+    """Earning apps/websites with a proven fault and a way to contact them."""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            """
+            SELECT f.lead_id, f.payload, ls.status AS lead_status,
+                   (SELECT COUNT(*) FROM call_logs cl WHERE cl.lead_id = f.lead_id) AS contact_count
+            FROM fix_leads f
+            LEFT JOIN lead_statuses ls ON ls.lead_id = f.lead_id
+            ORDER BY f.priority DESC, f.earning_score DESC
+            """
+        ).fetchall()
+    finally:
+        conn.close()
+    leads = []
+    for row in rows:
+        item = json.loads(row["payload"])
+        item.update(id=str(row["lead_id"]), lead_status=row["lead_status"], contact_count=row["contact_count"])
+        leads.append(item)
+    scraper_dir = _scraper_dir()
+    return {"leads": leads, "can_run": bool(scraper_dir and Path(scraper_dir).exists())}
+
+
 _scrape_lock = threading.Lock()
 _scrape_state = {
     "running": False,
@@ -760,14 +794,27 @@ _scrape_state = {
 }
 
 
-def _run_scrape_worker(cmd: list[str], scraper_dir: str) -> None:
+def _run_scrape_worker(cmd: list[str], scraper_dir: str, sync_after: bool = False) -> None:
     try:
         proc = subprocess.run(
             cmd,
             cwd=scraper_dir,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
+        if proc.returncode == 0 and sync_after:
+            # This API reads the cloud database, so copy the new results there.
+            proc = subprocess.run(
+                [sys.executable, "sync_to_supabase.py"],
+                cwd=str(Path(__file__).resolve().parent),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
         with _scrape_lock:
             _scrape_state["running"] = False
             _scrape_state["last_run_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -807,9 +854,7 @@ def _clean_excluded_categories(terms: list[str]) -> list[str]:
 
 @app.post("/api/scrape/run", dependencies=[Depends(require_auth)])
 def run_scrape(body: ScrapeRunRequest):
-    scraper_dir = os.getenv(
-        "SCRAPER_DIR", r"C:\Users\divya\lightlogic_lead_engine"
-    ).strip()
+    scraper_dir = _scraper_dir()
     if not scraper_dir or not Path(scraper_dir).exists():
         raise HTTPException(
             status_code=400,
@@ -825,7 +870,9 @@ def run_scrape(body: ScrapeRunRequest):
         _scrape_state["running"] = True
         _scrape_state["last_status"] = "running"
         _scrape_state["last_message"] = (
-            f"Scraping {body.max_leads} {body.source} leads for '{body.query}' in {body.city}..."
+            f"Re-checking up to {body.max_leads} saved websites..."
+            if body.mode == "recheck"
+            else f"Scraping {body.max_leads} {body.source} leads for '{body.query}' in {body.city}..."
         )
 
     # --key=value form: a value starting with '-' can never be parsed as a flag.
@@ -844,7 +891,12 @@ def run_scrape(body: ScrapeRunRequest):
             "--exclude-categories="
             + ",".join(_clean_excluded_categories(body.excluded_categories))
         )
-    t = threading.Thread(target=_run_scrape_worker, args=(cmd, scraper_dir), daemon=True)
+    fix_run = body.source == "playstore" or body.mode == "recheck"
+    if body.mode == "recheck":
+        cmd = [sys.executable, "main.py", "--stage", "recheck", f"--max-leads={body.max_leads}"]
+    t = threading.Thread(
+        target=_run_scrape_worker, args=(cmd, scraper_dir, fix_run and is_postgres()), daemon=True
+    )
     t.start()
 
     return {"ok": True, "status": "running", "message": _scrape_state["last_message"]}

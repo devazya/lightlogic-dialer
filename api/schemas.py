@@ -42,3 +42,5 @@ class ScrapeRunRequest(BaseModel):
     city: str = "Bengaluru"
     max_leads: int = 30
     excluded_categories: Optional[list[str]] = None
+    # "recheck" re-checks websites already saved; "all" finds new leads.
+    mode: Literal["all", "recheck"] = "all"

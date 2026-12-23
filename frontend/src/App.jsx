@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { Search, PhoneCall, Bell, Users, History, Sun, Moon, LogOut, Inbox, Loader2 } from "lucide-react";
+import { Search, PhoneCall, Bell, Users, History, Sun, Moon, LogOut, Inbox, Loader2, Wrench } from "lucide-react";
 import {
   clearStoredToken,
   fetchAuthStatus,
+  fetchFixLeads,
   fetchHistory,
   fetchLeads,
   fetchReminders,
@@ -16,6 +17,7 @@ import LeadsTable from "./components/LeadsTable";
 import BriefingDrawer from "./components/BriefingDrawer";
 import RemindersTab from "./components/RemindersTab";
 import HistoryTab from "./components/HistoryTab";
+import FixLeadsTab from "./components/FixLeadsTab";
 import LoginGate from "./components/LoginGate";
 import ScrapePopover from "./components/ScrapePopover";
 import FlaggedPopover from "./components/FlaggedPopover";
@@ -55,6 +57,7 @@ export default function App() {
     counts: { overdue: 0, due_today: 0, upcoming: 0, total: 0 },
   });
   const [historyData, setHistoryData] = useState({ groups: [] });
+  const [fixData, setFixData] = useState({ leads: [], can_run: false });
 
   const [search, setSearch] = useState("");
   const [city, setCity] = useState("ALL");
@@ -67,6 +70,10 @@ export default function App() {
 
   const loadData = useCallback(async () => {
     const queueMode = activeTab === "remaining" ? "remaining" : "today";
+    // Loaded separately so an older API can never break the call queues.
+    fetchFixLeads()
+      .then(setFixData)
+      .catch(() => setFixData((prev) => ({ ...prev, error: true })));
     const [leadsRes, remRes, histRes, remainingRes, allRes] = await Promise.all([
       fetchLeads({
         search: search || undefined,
@@ -265,9 +272,9 @@ export default function App() {
             )}
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 max-w-full">
             {/* Tab Switcher */}
-            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+            <div className="flex items-center max-w-full overflow-x-auto whitespace-nowrap bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
               <button
                 type="button"
                 onClick={() => setActiveTab("leads")}
@@ -294,6 +301,23 @@ export default function App() {
                 {remainingCount > 0 && (
                   <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-amber-500 text-white">
                     {remainingCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("fix")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  activeTab === "fix"
+                    ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm"
+                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                }`}
+              >
+                <Wrench className="w-3.5 h-3.5" />
+                Fix Leads
+                {fixData.leads.length > 0 && (
+                  <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-indigo-600 text-white">
+                    {fixData.leads.length}
                   </span>
                 )}
               </button>
@@ -464,6 +488,16 @@ export default function App() {
               onStatusChange={handleStatusChange}
             />
           </>
+        )}
+
+        {activeTab === "fix" && (
+          <FixLeadsTab
+            data={fixData}
+            scraping={scraping}
+            onRun={handleTriggerScrape}
+            onOpenBriefing={(id) => setSelectedLeadId(id)}
+            onStatusChange={handleStatusChange}
+          />
         )}
 
         {activeTab === "reminders" && (

@@ -147,6 +147,16 @@ def _postgres_migration_sql() -> str:
         analyzed_at TEXT
     );
 
+    -- Rows built by the lead engine for the Fix Leads section.
+    CREATE TABLE IF NOT EXISTS fix_leads (
+        lead_id TEXT PRIMARY KEY,
+        priority DOUBLE PRECISION NOT NULL,
+        earning_score INTEGER NOT NULL,
+        payload TEXT NOT NULL
+    );
+    -- Only this API (the table owner) may read it, never Supabase's public API.
+    ALTER TABLE fix_leads ENABLE ROW LEVEL SECURITY;
+
     CREATE TABLE IF NOT EXISTS call_logs (
         id BIGSERIAL PRIMARY KEY,
         lead_id TEXT NOT NULL,
@@ -225,6 +235,13 @@ def run_migrations() -> None:
             cur = conn.cursor()
             cur.executescript(
                 """
+                CREATE TABLE IF NOT EXISTS fix_leads (
+                    lead_id TEXT PRIMARY KEY,
+                    priority REAL NOT NULL,
+                    earning_score INTEGER NOT NULL,
+                    payload TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS call_logs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     lead_id TEXT NOT NULL,

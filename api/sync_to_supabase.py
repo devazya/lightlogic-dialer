@@ -9,7 +9,8 @@ load_dotenv(Path(__file__).resolve().parent / ".env")
 
 from db import DEFAULT_DB, get_db_path, run_migrations
 
-# Sync scope: ONLY the three scraper/analysis tables are ever written.
+# Sync scope: ONLY the three scraper/analysis tables and the engine-built
+# fix_leads list are ever written.
 # Cloud workflow tables (call_logs, reminders, pitch_translations,
 # lead_statuses) are never read, updated or deleted by this script.
 RAW_LEAD_COLUMNS = [
@@ -47,6 +48,10 @@ ANALYSIS_COLUMNS = [
     "automation_opportunities", "confidence", "reasoning", "analyzed_at",
 ]
 ANALYSIS_SQL = _upsert_sql("analysis_results", ANALYSIS_COLUMNS)
+
+
+FIX_COLUMNS = ["lead_id", "priority", "earning_score", "payload"]
+FIX_SQL = _upsert_sql("fix_leads", FIX_COLUMNS)
 
 
 def _bool_or_none(value):
@@ -155,6 +160,11 @@ def sync(dry_run: bool = False, allow_mock: bool = False) -> None:
         raw_leads = sqlite_conn.execute("SELECT * FROM raw_leads").fetchall()
         website_probes = sqlite_conn.execute("SELECT * FROM website_probes").fetchall()
         analysis_results = sqlite_conn.execute("SELECT * FROM analysis_results").fetchall()
+        has_fix = sqlite_conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'fix_leads'"
+        ).fetchone()
+        # None = engine not upgraded yet, so leave the cloud list alone.
+        fix_leads = sqlite_conn.execute("SELECT * FROM fix_leads").fetchall() if has_fix else None
     finally:
         sqlite_conn.close()
 
@@ -163,6 +173,7 @@ def sync(dry_run: bool = False, allow_mock: bool = False) -> None:
         print(f"  raw_leads:        {len(raw_leads)} rows")
         print(f"  website_probes:   {len(website_probes)} rows")
         print(f"  analysis_results: {len(analysis_results)} rows")
+        print(f"  fix_leads:        {len(fix_leads or [])} rows")
         print("  (Cloud workflow tables call_logs, reminders, pitch_translations, lead_statuses are never touched.)")
         return
 
@@ -183,12 +194,21 @@ def sync(dry_run: bool = False, allow_mock: bool = False) -> None:
                 cur.execute(PROBES_SQL, _probe_values(dict(r)))
             for r in analysis_results:
                 cur.execute(ANALYSIS_SQL, _analysis_values(dict(r)))
+            if fix_leads is not None:
+                for r in fix_leads:
+                    cur.execute(FIX_SQL, tuple(r[c] for c in FIX_COLUMNS))
+                # Drop rows the engine no longer lists (e.g. the fault was fixed).
+                cur.execute(
+                    "DELETE FROM fix_leads WHERE NOT (lead_id = ANY(%s))",
+                    ([r["lead_id"] for r in fix_leads],),
+                )
 
         pg_conn.commit()
         print("Sync to Supabase completed successfully:")
         print(f"  raw_leads synced:        {len(raw_leads)}")
         print(f"  website_probes synced:   {len(website_probes)}")
         print(f"  analysis_results synced: {len(analysis_results)}")
+        print(f"  fix_leads synced:        {len(fix_leads or [])}")
     finally:
         pg_conn.close()
 
