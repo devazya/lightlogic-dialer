@@ -212,9 +212,9 @@ export default function App() {
     try {
       setScraping(true);
       await runScrape(payload);
-    } catch {
+    } catch (err) {
       setScraping(false);
-      setScrapeToast("Could not start scrape (check local SCRAPER_DIR).");
+      setScrapeToast(`Could not start: ${err.message}`);
       setTimeout(() => setScrapeToast(""), 5000);
     }
   };
@@ -358,10 +358,13 @@ export default function App() {
               </button>
             </div>
 
-            <ScrapePopover
-              scraping={scraping}
-              onTriggerScrape={handleTriggerScrape}
-            />
+            {/* Only the PC that has the lead engine can scrape. */}
+            {fixData.can_run && (
+              <ScrapePopover
+                scraping={scraping}
+                onTriggerScrape={handleTriggerScrape}
+              />
+            )}
 
             <FlaggedPopover
               flaggedLeads={flaggedLeads}

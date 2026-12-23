@@ -52,7 +52,10 @@ async function apiFetch(path, options = {}) {
   }
 
   if (!res.ok) {
-    throw new Error(`API error: ${res.status}`);
+    const body = await res.json().catch(() => null);
+    throw new Error(
+      typeof body?.detail === "string" ? body.detail : `API error: ${res.status}`
+    );
   }
   return res.json();
 }

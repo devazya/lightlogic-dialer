@@ -805,7 +805,8 @@ def _run_scrape_worker(cmd: list[str], scraper_dir: str, sync_after: bool = Fals
             errors="replace",
             env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
-        if proc.returncode == 0 and sync_after:
+        synced = proc.returncode == 0 and sync_after
+        if synced:
             # This API reads the cloud database, so copy the new results there.
             proc = subprocess.run(
                 [sys.executable, "sync_to_supabase.py"],
@@ -824,7 +825,10 @@ def _run_scrape_worker(cmd: list[str], scraper_dir: str, sync_after: bool = Fals
             else:
                 _scrape_state["last_status"] = "error"
                 err = (proc.stderr or proc.stdout or "Unknown error").strip().splitlines()
-                _scrape_state["last_message"] = err[-1][:200] if err else "Scrape failed."
+                message = err[-1][:200] if err else "Scrape failed."
+                if synced:
+                    message = f"Leads were saved on this PC but could not be sent online: {message}"
+                _scrape_state["last_message"] = message
     except Exception as exc:
         with _scrape_lock:
             _scrape_state["running"] = False
@@ -858,7 +862,7 @@ def run_scrape(body: ScrapeRunRequest):
     if not scraper_dir or not Path(scraper_dir).exists():
         raise HTTPException(
             status_code=400,
-            detail="Scraping runs only from the local environment (SCRAPER_DIR not found).",
+            detail="Scraping works only on Divyanshu's PC, and the lead engine folder was not found here.",
         )
 
     with _scrape_lock:
@@ -891,11 +895,10 @@ def run_scrape(body: ScrapeRunRequest):
             "--exclude-categories="
             + ",".join(_clean_excluded_categories(body.excluded_categories))
         )
-    fix_run = body.source == "playstore" or body.mode == "recheck"
     if body.mode == "recheck":
         cmd = [sys.executable, "main.py", "--stage", "recheck", f"--max-leads={body.max_leads}"]
     t = threading.Thread(
-        target=_run_scrape_worker, args=(cmd, scraper_dir, fix_run and is_postgres()), daemon=True
+        target=_run_scrape_worker, args=(cmd, scraper_dir, is_postgres()), daemon=True
     )
     t.start()
 
